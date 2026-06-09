@@ -1,6 +1,6 @@
 """Tests for mail_service module"""
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch, MagicMock, PropertyMock
 from src.mail_service import OutlookMailService
 
 
@@ -14,7 +14,7 @@ def mock_outlook():
 @pytest.fixture
 def mail_service(mock_outlook):
     """Create mail service with mocked Outlook"""
-    with patch('src.mail_service.win32com.client.GetObject', return_value=mock_outlook):
+    with patch('win32com.client.GetObject', return_value=mock_outlook):
         service = OutlookMailService()
         service.outlook = mock_outlook
         return service
@@ -43,7 +43,7 @@ class TestOutlookMailService:
     def test_parse_mail_with_error(self, mail_service):
         """Test mail parsing with error"""
         mock_mail = Mock()
-        mock_mail.Subject.side_effect = Exception("Parsing error")
+        type(mock_mail).Subject = PropertyMock(side_effect=Exception("Parsing error"))
 
         result = mail_service.parse_mail(mock_mail)
 
@@ -80,11 +80,24 @@ class TestOutlookMailService:
         mock_mail2.Body = "Random content"
         mock_mail2.Categories = ""
 
-        mapi = MagicMock()
-        folder = MagicMock()
-        folder.Items = [mock_mail1, mock_mail2]
+        items = MagicMock()
+        items.Count = 2
+        items.__getitem__ = Mock(side_effect=lambda i: [mock_mail1, mock_mail2][i - 1])
 
-        mapi.Folders.return_value = folder
+        inbox = MagicMock()
+        inbox.Name = "Inbox"
+        inbox.Folders = []
+        inbox.Items = items
+
+        root = MagicMock()
+        root.Name = "Root"
+        root.Folders = [inbox]
+
+        mock_store = MagicMock()
+        mock_store.GetRootFolder.return_value = root
+
+        mapi = MagicMock()
+        mapi.Stores = [mock_store]
         mail_service.outlook.GetNamespace.return_value = mapi
 
         result = mail_service.search_mails("project")
@@ -94,13 +107,22 @@ class TestOutlookMailService:
 
     def test_get_folders(self, mail_service):
         """Test getting folder list"""
-        mapi = MagicMock()
-        mock_folder1 = Mock()
+        mock_folder1 = MagicMock()
         mock_folder1.Name = "Inbox"
-        mock_folder2 = Mock()
-        mock_folder2.Name = "Sent"
+        mock_folder1.Folders = []
 
-        mapi.Folders = [mock_folder1, mock_folder2]
+        mock_folder2 = MagicMock()
+        mock_folder2.Name = "Sent"
+        mock_folder2.Folders = []
+
+        root = MagicMock()
+        root.Folders = [mock_folder1, mock_folder2]
+
+        mock_store = MagicMock()
+        mock_store.GetRootFolder.return_value = root
+
+        mapi = MagicMock()
+        mapi.Stores = [mock_store]
         mail_service.outlook.GetNamespace.return_value = mapi
 
         result = mail_service.get_folders()
@@ -119,11 +141,24 @@ class TestOutlookMailService:
         mock_mail.Body = "Body"
         mock_mail.Categories = ""
 
-        mapi = MagicMock()
-        folder = MagicMock()
-        folder.Items = [mock_mail]
+        items = MagicMock()
+        items.Count = 1
+        items.__getitem__ = Mock(return_value=mock_mail)
 
-        mapi.Folders.return_value.return_value = folder
+        inbox = MagicMock()
+        inbox.Name = "Inbox"
+        inbox.Folders = []
+        inbox.Items = items
+
+        root = MagicMock()
+        root.Name = "Root"
+        root.Folders = [inbox]
+
+        mock_store = MagicMock()
+        mock_store.GetRootFolder.return_value = root
+
+        mapi = MagicMock()
+        mapi.Stores = [mock_store]
         mail_service.outlook.GetNamespace.return_value = mapi
 
         result = mail_service.get_mails("Inbox", limit=10)
@@ -144,11 +179,24 @@ class TestOutlookMailService:
             mock_mail.Categories = ""
             mock_mails.append(mock_mail)
 
-        mapi = MagicMock()
-        folder = MagicMock()
-        folder.Items = mock_mails
+        items = MagicMock()
+        items.Count = 10
+        items.__getitem__ = Mock(side_effect=lambda i: mock_mails[i - 1])
 
-        mapi.Folders.return_value.return_value = folder
+        inbox = MagicMock()
+        inbox.Name = "Inbox"
+        inbox.Folders = []
+        inbox.Items = items
+
+        root = MagicMock()
+        root.Name = "Root"
+        root.Folders = [inbox]
+
+        mock_store = MagicMock()
+        mock_store.GetRootFolder.return_value = root
+
+        mapi = MagicMock()
+        mapi.Stores = [mock_store]
         mail_service.outlook.GetNamespace.return_value = mapi
 
         result = mail_service.get_mails("Inbox", limit=5)

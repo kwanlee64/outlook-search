@@ -25,6 +25,9 @@ def main():
 
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
+    # List command
+    list_parser = subparsers.add_parser("list", help="List available folders")
+
     # Search command
     search_parser = subparsers.add_parser("search", help="Search emails")
     search_parser.add_argument("keyword", help="Search keyword")
@@ -41,6 +44,11 @@ def main():
     ask_parser.add_argument("--folder", default="Inbox", help="Folder to search")
     ask_parser.add_argument("--limit", type=int, default=20, help="Number of emails to analyze")
 
+    # Recent command
+    recent_parser = subparsers.add_parser("recent", help="Show recent emails")
+    recent_parser.add_argument("--folder", default="받은 편지함", help="Folder to read")
+    recent_parser.add_argument("--count", type=int, default=5, help="Number of recent emails to show")
+
     args = parser.parse_args()
 
     if not args.command:
@@ -48,24 +56,44 @@ def main():
         return
 
     try:
-        api_key = os.getenv("ANTHROPIC_API_KEY")
-        if not api_key:
-            logger.error("ANTHROPIC_API_KEY not found in environment variables")
-            sys.exit(1)
-
         mail_service = OutlookMailService()
-        claude_client = ClaudeClient(api_key)
 
-        if args.command == "search":
-            handle_search(mail_service, claude_client, args)
-        elif args.command == "summary":
-            handle_summary(mail_service, claude_client, args)
-        elif args.command == "ask":
-            handle_ask(mail_service, claude_client, args)
+        if args.command == "list":
+            handle_list(mail_service)
+        elif args.command == "recent":
+            handle_recent(mail_service, args)
+        else:
+            api_key = os.getenv("ANTHROPIC_API_KEY")
+            if not api_key:
+                logger.error("ANTHROPIC_API_KEY not found in environment variables")
+                sys.exit(1)
+
+            claude_client = ClaudeClient(api_key)
+
+            if args.command == "search":
+                handle_search(mail_service, claude_client, args)
+            elif args.command == "summary":
+                handle_summary(mail_service, claude_client, args)
+            elif args.command == "ask":
+                handle_ask(mail_service, claude_client, args)
 
     except Exception as e:
         logger.error(f"Error: {e}", exc_info=True)
         sys.exit(1)
+
+
+def handle_list(mail_service):
+    """Handle list command"""
+    logger.info("Fetching folder list")
+    folders = mail_service.get_folders()
+
+    if not folders:
+        print("No folders found")
+        return
+
+    print("Available folders:\n")
+    for i, folder in enumerate(folders, 1):
+        print(f"{i}. {folder}")
 
 
 def handle_search(mail_service, claude_client, args):
@@ -79,6 +107,22 @@ def handle_search(mail_service, claude_client, args):
 
     print(f"\nFound {len(results)} email(s):\n")
     for i, mail in enumerate(results[:10], 1):
+        print(f"{i}. {mail['subject']}")
+        print(f"   From: {mail['from']}")
+        print(f"   Date: {mail['date']}\n")
+
+
+def handle_recent(mail_service, args):
+    """Handle recent command"""
+    logger.info(f"Fetching {args.count} recent emails from {args.folder}")
+    mails = mail_service.get_mails(args.folder, args.count)
+
+    if not mails:
+        print(f"No emails found in '{args.folder}'")
+        return
+
+    print(f"\nRecent {len(mails)} email(s):\n")
+    for i, mail in enumerate(mails, 1):
         print(f"{i}. {mail['subject']}")
         print(f"   From: {mail['from']}")
         print(f"   Date: {mail['date']}\n")
